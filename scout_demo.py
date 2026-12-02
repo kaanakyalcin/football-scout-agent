@@ -114,12 +114,24 @@ def parse_event_id(sofascore: Optional[str], event_id: Optional[int]) -> int:
 
 
 def http_get_json(url: str) -> Any:
+    # Sofascore blocks cloud/data-centre IPs; SCOUT_PROXY sends its requests through another connection,
+    # e.g. an SSH tunnel from a laptop (ssh -R 1080 user@vm, then SCOUT_PROXY=socks5h://127.0.0.1:1080).
+    proxy = os.environ.get("SCOUT_PROXY", "").strip() or None
     try:
         from curl_cffi import requests as creq  # browser-like TLS, Sofascore blocks plain clients
-
-        resp = creq.get(url, impersonate="chrome", timeout=30)
-        status, body = resp.status_code, resp.text
     except ImportError:
+        creq = None
+        if proxy:
+            raise DemoError("SCOUT_PROXY için curl_cffi gerekli: pip install -r requirements.txt") from None
+    if creq is not None:
+        try:
+            resp = creq.get(url, impersonate="chrome", timeout=30, proxy=proxy)
+        except Exception as e:  # connection-level failure (e.g. the tunnel is not open)
+            hint = (f" SCOUT_PROXY={proxy} ayarlı: tünel açık mı? (dizüstünden: ssh -R 1080 kullanici@vm)"
+                    if proxy else "")
+            raise DemoError(f"Sofascore'a bağlanılamadı: {type(e).__name__}: {str(e)[:200]}.{hint}") from None
+        status, body = resp.status_code, resp.text
+    else:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
@@ -127,7 +139,10 @@ def http_get_json(url: str) -> Any:
         except urllib.error.HTTPError as e:
             status, body = e.code, ""
     if status != 200:
-        raise DemoError(f"Sofascore {status} döndürdü: {url}")
+        hint = ("" if proxy or status != 403 else
+                "\nBulut sunucusundaysanız Sofascore bu IP'yi engelliyor olabilir: README'deki SCOUT_PROXY (SSH tüneli) "
+                "yöntemini kullanın.")
+        raise DemoError(f"Sofascore {status} döndürdü: {url}{hint}")
     return json.loads(body)
 
 
@@ -411,6 +426,9 @@ def download_video(url: str, run_dir: Path) -> Path:
         "noprogress": False,
         "noplaylist": True,
     }
+    youtube_proxy = os.environ.get("YOUTUBE_PROXY", "").strip()
+    if youtube_proxy:  # the video then travels through the proxy's connection: slow over a laptop tunnel
+        opts["proxy"] = youtube_proxy
     with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.download([url])
     files = [p for p in run_dir.glob("video.*") if p.suffix in (".mp4", ".webm", ".mkv")]

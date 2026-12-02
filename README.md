@@ -107,6 +107,8 @@ All settings live in `.env`; see [`.env.example`](.env.example).
 | `ANTHROPIC_API_KEY` | Your API key (required) |
 | `ANTHROPIC_MODEL` | Model to use (default `claude-sonnet-5-5`) |
 | `SCOUT_CLUB` | Club the scout works for; used in the report prompt (optional) |
+| `SCOUT_PROXY` | Proxy for Sofascore requests, e.g. `socks5h://127.0.0.1:1080` (optional, see [Running on a remote VM](#running-on-a-remote-vm)) |
+| `YOUTUBE_PROXY` | Proxy for YouTube downloads, only if YouTube blocks your server (optional) |
 
 ## Output
 
@@ -137,15 +139,18 @@ Printing the page shows all tabs one after another.
 
 This is useful when presenting from a laptop where you cannot install anything, for example a Windows machine with SSH access to a Linux VM.
 
-1. **Prepare the run on a home connection.** YouTube and Sofascore often block cloud/data-centre IP addresses. Run the demo once on your own machine, then copy the run folder to the VM so nothing has to be downloaded there:
+1. **Set up the VM** with `./setup_linux.sh` and add your key to `.env`.
+2. **Route Sofascore through the laptop.** Sofascore blocks cloud/data-centre IP addresses. Connect with a reverse SSH tunnel, so the VM gets a SOCKS proxy that leaves through the laptop's internet connection, and point the demo at it once:
 
    ```bash
-   rsync -av --exclude .DS_Store runs/ user@vm:~/football-scout-agent/runs/
+   ssh -R 1080 user@vm                                              # on the laptop (macOS, Linux or Windows)
+   echo 'SCOUT_PROXY=socks5h://127.0.0.1:1080' >> .env              # on the VM, once
+   curl -s --socks5-hostname 127.0.0.1:1080 https://api.ipify.org  # on the VM: prints the laptop's IP
    ```
 
-2. **Set up the VM** with `./setup_linux.sh` and add your key to `.env`.
-3. **Connect from the laptop** with VS Code Remote-SSH, or plain `ssh`.
-4. **Show the report.** Start a web server on the VM: `python3 -m http.server 8000`. VS Code forwards the port automatically; with plain SSH, use `ssh -L 8000:localhost:8000 user@vm`. Then open `http://localhost:8000/runs/<event-id>/rapor.html` on the laptop. There is no need to open the port to the internet.
+   The proxy only listens on the VM's localhost and exists while that SSH session is open. Only the small JSON requests use it; the VM downloads the video itself.
+3. **If YouTube blocks the VM too,** either set `YOUTUBE_PROXY` the same way (slow: the whole video passes through the laptop) or prepare the run on a home connection and copy it across: `rsync -av --exclude .DS_Store runs/ user@vm:~/football-scout-agent/runs/`
+4. **Show the report.** Start a web server on the VM that listens on localhost only and serves only the run folders: `python3 -m http.server 8000 --bind 127.0.0.1 --directory runs`. VS Code forwards the port automatically; with plain SSH, use `ssh -L 8000:localhost:8000 user@vm`. Then open `http://localhost:8000/<event-id>/rapor.html` on the laptop. Do not serve the project folder itself or open the port to the internet: the project folder contains your `.env`.
 
 With the cache in place, a run only rewrites the report. To show the agent watching the moments live, delete `runs/<event-id>/analyses/` before running.
 
@@ -155,7 +160,7 @@ A typical run makes about 16 model calls: one to read the scoreboard, one per ke
 
 ## Troubleshooting
 
-- **Sofascore returns 403.** Open the URLs from the error message in a browser and save each JSON response under `runs/<event-id>/sofascore/` with the file name given in the message, then run again.
+- **Sofascore returns 403.** On a cloud server, use `SCOUT_PROXY` (see [Running on a remote VM](#running-on-a-remote-vm)). Otherwise open the URLs from the error message in a browser and save each JSON response under `runs/<event-id>/sofascore/` with the file name given in the message, then run again.
 - **Sync failed or frames show the wrong moment.** Find the kick-off of both halves in the video and pass them with `--h1` and `--h2`. The detected values and scoreboard readings are in `runs/<event-id>/sync.json`.
 - **YouTube download fails.** Update yt-dlp with `pip install -U "yt-dlp[default]"` and check Deno with `deno --version`.
 - **Start over.** Delete `runs/<event-id>/`, or just one sub-folder such as `analyses/`.

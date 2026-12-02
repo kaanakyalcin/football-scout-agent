@@ -48,6 +48,8 @@ source .venv/bin/activate
 | `ANTHROPIC_API_KEY` | API anahtarı (zorunlu) |
 | `ANTHROPIC_MODEL` | Kullanılacak model (varsayılan `claude-sonnet-5-5`) |
 | `SCOUT_CLUB` | Scout'un çalıştığı kulüp; rapor prompt'unda kullanılır (isteğe bağlı) |
+| `SCOUT_PROXY` | Sofascore istekleri için proxy, ör. `socks5h://127.0.0.1:1080` (isteğe bağlı; aşağıdaki VM bölümüne bakın) |
+| `YOUTUBE_PROXY` | YouTube indirmesi için proxy; yalnızca YouTube sunucuyu engelliyorsa (isteğe bağlı) |
 
 ## Çalıştırma
 
@@ -86,16 +88,24 @@ Yazdırıldığında tüm sekmeler alt alta çıkar.
 
 ## Uzak bir sunucuda (VM) çalıştırma
 
-1. YouTube ve Sofascore bulut IP'lerini sık sık engeller. Demoyu önce kendi bilgisayarınızda bir kez çalıştırın, sonra maç klasörünü sunucuya kopyalayın: `rsync -av --exclude .DS_Store runs/ kullanici@vm:~/football-scout-agent/runs/`
-2. Sunucuda `./setup_linux.sh` komutunu çalıştırın ve `.env` dosyasına anahtarınızı yazın.
-3. Dizüstü bilgisayardan VS Code Remote-SSH ya da `ssh` ile bağlanın.
-4. Raporu göstermek için sunucuda `python3 -m http.server 8000` komutunu çalıştırın. VS Code portu kendisi yönlendirir. Düz SSH kullanıyorsanız bağlanırken `ssh -L 8000:localhost:8000 kullanici@vm` yazın. Ardından tarayıcıda `http://localhost:8000/runs/<maç-id>/rapor.html` adresini açın.
+1. Sunucuda `./setup_linux.sh` komutunu çalıştırın ve `.env` dosyasına anahtarınızı yazın.
+2. Sofascore bulut IP'lerini engeller. Dizüstünden ters SSH tüneliyle bağlanın; böylece sunucuda, dizüstünün internet bağlantısından çıkan bir SOCKS proxy açılır:
+
+   ```bash
+   ssh -R 1080 kullanici@vm                                         # dizüstünde (macOS, Linux ya da Windows)
+   echo 'SCOUT_PROXY=socks5h://127.0.0.1:1080' >> .env              # sunucuda, bir kez
+   curl -s --socks5-hostname 127.0.0.1:1080 https://api.ipify.org  # sunucuda: dizüstünün IP'sini yazmalı
+   ```
+
+   Proxy yalnızca sunucunun kendi içinden erişilebilir ve o SSH oturumu açık kaldığı sürece çalışır. Tünelden yalnızca küçük JSON istekleri geçer; videoyu sunucu kendisi indirir.
+3. YouTube da sunucuyu engelliyorsa ya `YOUTUBE_PROXY`'yi aynı şekilde ayarlayın (yavaş: videonun tamamı dizüstünden geçer) ya da demoyu kendi bilgisayarınızda çalıştırıp maç klasörünü kopyalayın: `rsync -av --exclude .DS_Store runs/ kullanici@vm:~/football-scout-agent/runs/`
+4. Raporu göstermek için sunucuda yalnızca localhost'u dinleyen ve yalnızca maç klasörlerini sunan bir web sunucusu başlatın: `python3 -m http.server 8000 --bind 127.0.0.1 --directory runs`. VS Code portu kendisi yönlendirir. Düz SSH kullanıyorsanız bağlanırken `ssh -L 8000:localhost:8000 kullanici@vm` yazın. Ardından tarayıcıda `http://localhost:8000/<maç-id>/rapor.html` adresini açın. Proje klasörünün kendisini sunmayın ve portu internete açmayın: proje klasöründe `.env` dosyanız var.
 
 Önbellek doluyken yalnızca rapor yeniden yazılır. Analizleri canlı göstermek isterseniz çalıştırmadan önce `runs/<maç-id>/analyses/` klasörünü silin.
 
 ## Sorun giderme
 
-- **Sofascore 403 döndürdü:** Hata mesajındaki adresleri tarayıcıda açın. JSON'u mesajda yazan dosya adıyla `runs/<maç-id>/sofascore/` altına kaydedin ve tekrar çalıştırın.
+- **Sofascore 403 döndürdü:** Bulut sunucusundaysanız `SCOUT_PROXY` kullanın (yukarıdaki VM bölümü). Değilse hata mesajındaki adresleri tarayıcıda açın. JSON'u mesajda yazan dosya adıyla `runs/<maç-id>/sofascore/` altına kaydedin ve tekrar çalıştırın.
 - **Zaman eşleme başarısız ya da kareler yanlış anı gösteriyor:** Videoda iki yarının başladığı anı bulup `--h1` ve `--h2` ile verin. Bulunan değerler `runs/<maç-id>/sync.json` içinde.
 - **YouTube indirmesi başarısız:** `pip install -U "yt-dlp[default]"` ile güncelleyin, `deno --version` ile Deno'yu kontrol edin.
 - **Baştan çalıştırmak:** `runs/<maç-id>/` klasörünü ya da yalnızca bir alt klasörünü (ör. `analyses/`) silin.
