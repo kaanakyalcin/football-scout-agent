@@ -429,8 +429,18 @@ def download_video(url: str, run_dir: Path) -> Path:
     youtube_proxy = os.environ.get("YOUTUBE_PROXY", "").strip()
     if youtube_proxy:  # the video then travels through the proxy's connection: slow over a laptop tunnel
         opts["proxy"] = youtube_proxy
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([url])
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+    except yt_dlp.utils.DownloadError as e:
+        message = str(e).removeprefix("ERROR: ")
+        if "not a bot" in message or "Sign in to confirm" in message:
+            hint = ("YouTube bu makinenin IP adresini engelliyor (bulut sunucularında sık görülür). Çözüm: SSH tüneli "
+                    "açıkken .env'e YOUTUBE_PROXY=socks5h://127.0.0.1:1080 ekleyin ya da videoyu başka bir makinede "
+                    f"indirip {run_dir / 'video.mp4'} olarak kopyalayın.")
+        else:
+            hint = "'pip install -U \"yt-dlp[default]\"' ile güncelleyip tekrar deneyin."
+        raise DemoError(f"Video indirilemedi: {message[:300]}\n{hint}") from None
     files = [p for p in run_dir.glob("video.*") if p.suffix in (".mp4", ".webm", ".mkv")]
     if not files:
         raise DemoError("Video indirilemedi. 'pip install -U yt-dlp' ile güncelleyip tekrar deneyin.")
