@@ -1,0 +1,5 @@
+anthropic>=0.40
+yt-dlp[default]>=2025.11.12
+curl_cffi>=0.7
+python-dotenv>=1.0
+markdown>=3.5

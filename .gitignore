@@ -1,0 +1,19 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# local environment
+.venv/
+__pycache__/
+*.pyc
+
+# match runs: downloaded video, frames, cached data and reports
+runs/
+*.mp4
+*.webm
+*.mkv
+
+# local notes and OS files
+*.rtf
+.DS_Store
